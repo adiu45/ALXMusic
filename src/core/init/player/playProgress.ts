@@ -89,17 +89,7 @@ export default () => {
           // 因为跑飞一次之后底层会从新位置继续正常走, 看起来和真跳转一模一样
           devCount++
           if (devCount >= 2 && now - seekAt < 3000) jump('seek')
-          else if (ignoreLogged < 3) {
-            ignoreLogged++
-            log.warn('[ALX] ignore position jump', {
-              pos: Number(position.toFixed(2)),
-              estimate: Number(estimate.toFixed(2)),
-              deviation: Number(deviation.toFixed(2)),
-              rawRate: Number(rawRate.toFixed(2)),
-              rate,
-              max,
-            })
-          }
+          // ignore position jump: silent, no log
         } else {
           devCount = 0
         }
