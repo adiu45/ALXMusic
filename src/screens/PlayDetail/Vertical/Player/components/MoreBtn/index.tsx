@@ -5,11 +5,13 @@ import MusicAddBtn from './MusicAddBtn'
 import DesktopLyricBtn from './DesktopLyricBtn'
 import CommentBtn from './CommentBtn'
 import SwitchSourceBtn from './SwitchSourceBtn'
+import RematchLyricBtn from '@/screens/PlayDetail/components/RematchLyricBtn'
 
 export default () => {
   return (
     <View style={styles.container}>
       <SwitchSourceBtn />
+      <RematchLyricBtn />
       <DesktopLyricBtn />
       <MusicAddBtn />
       <PlayModeBtn />

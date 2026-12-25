@@ -20,9 +20,9 @@ import {
   removeTempPlayList,
 } from '@/core/player/tempPlayList'
 import { getMusicUrl, getMusicUrlRacing, getPicPath, getLyricInfo } from '@/core/music'
-import { getMusicUrlFromOtherSources } from '@/core/music/utils'
+import { getMusicUrlFromOtherSources, getOtherSource } from '@/core/music/utils'
 import { takeReserve, setServedSource } from '@/core/music/urlReserve'
-import { saveMusicUrl } from '@/utils/data'
+import { saveMusicUrl, saveLyric } from '@/utils/data'
 import { requestMsg } from '@/utils/message'
 import { getRandom } from '@/utils/common'
 import { pickSmartRandomIndex } from './listenStats'
@@ -197,6 +197,54 @@ export const setMusicUrlFromOtherSource = (musicInfo: LX.Music.MusicInfo | LX.Do
       clearLoadTimeout()
     }
   })
+}
+
+// 歌词重新匹配: 当前歌词不对时, 去其他平台搜同一首歌,
+// 逐个候选取歌词, 第一个与当前歌词不同的就换上并存为这首歌的歌词缓存.
+// 连续点会轮换候选顺序, 可以继续换下一份.
+let lastRematch: { id: string, source: string } | null = null
+export const rematchLyric = async(): Promise<{ source: string } | null> => {
+  const musicInfo = playerState.playMusicInfo.musicInfo
+  if (!musicInfo) return null
+  const info = 'progress' in musicInfo ? musicInfo.metadata.musicInfo : musicInfo
+  if (info.source == 'local') return null
+  const currentLyric = (playerState.musicInfo.rawlrc ?? playerState.musicInfo.lrc ?? '').replace(/\s+/g, '')
+  const isUsable = (lyric: string) => !!lyric && /\[\d{1,2}:.*\d{1,4}\]/.test(lyric) && lyric.replace(/\s+/g, '') != currentLyric
+
+  const applyLyric = async(lyricInfo: LX.Player.LyricInfo, source: string) => {
+    await saveLyric(info as LX.Music.MusicInfo, lyricInfo.rawlrcInfo).catch(() => {})
+    if (musicInfo.id != playerState.playMusicInfo.musicInfo?.id) return null
+    setMusicInfo({
+      lrc: lyricInfo.lyric,
+      tlrc: lyricInfo.tlyric,
+      lxlrc: lyricInfo.lxlyric,
+      rlrc: lyricInfo.rlyric,
+      rawlrc: lyricInfo.rawlrcInfo.lyric,
+    })
+    global.app_event.lyricUpdated()
+    lastRematch = { id: String(info.id), source }
+    return { source }
+  }
+
+  const candidates = await getOtherSource(info as LX.Music.MusicInfoOnline).catch(() => [] as LX.Music.MusicInfoOnline[])
+  // 其他平台优先, 本平台候选靠后; 上次换过的平台排到最后, 方便连续点轮换
+  const ordered = [...candidates].sort((a, b) => {
+    const score = (c: LX.Music.MusicInfoOnline) =>
+      (lastRematch?.id == String(info.id) && c.source == lastRematch.source ? 2 : 0) + (c.source == info.source ? 1 : 0)
+    return score(a) - score(b)
+  })
+  for (const candidate of ordered) {
+    try {
+      const lyricInfo = await getLyricInfo({ musicInfo: candidate, isRefresh: true })
+      if (isUsable(lyricInfo.rawlrcInfo.lyric ?? lyricInfo.lyric)) return applyLyric(lyricInfo, candidate.source)
+    } catch {}
+  }
+  // 候选都没有可用歌词时, 最后刷新一次本平台歌词(清缓存重取)
+  try {
+    const lyricInfo = await getLyricInfo({ musicInfo: info as LX.Music.MusicInfoOnline, isRefresh: true })
+    if (isUsable(lyricInfo.rawlrcInfo.lyric ?? lyricInfo.lyric)) return applyLyric(lyricInfo, info.source)
+  } catch {}
+  return null
 }
 
 // 恢复上次播放的状态
