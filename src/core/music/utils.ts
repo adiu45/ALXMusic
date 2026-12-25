@@ -22,6 +22,11 @@ import { isBadSource, saveReserve } from './urlReserve'
 import { getMinMusicDuration, parseIntervalSeconds } from './duration'
 
 
+// 去掉歌手/歌名里括号中的读音备注, 如 松任谷由実(まつとうやゆみ) -> 松任谷由実
+// 备注只用于显示, 带进搜索词会让平台搜不到
+export const stripReadingAnnotation = (str: string): string =>
+  (str || '').replace(/[（(][ぁ-んァ-ヶー・\s]+[）)]/g, '').trim()
+
 const getOtherSourcePromises = new Map()
 export const existTimeExp = /\[\d{1,2}:.*\d{1,4}\]/
 const otherSourceCache = new Map<LX.Music.MusicInfo | LX.Download.ListItem, LX.Music.MusicInfoOnline[]>()
@@ -43,8 +48,8 @@ export const getOtherSource = async(musicInfo: LX.Music.MusicInfo | LX.Download.
   if ('progress' in musicInfo) {
     key = `local_${musicInfo.id}`
     searchMusicInfo = {
-      name: musicInfo.metadata.musicInfo.name,
-      singer: musicInfo.metadata.musicInfo.singer,
+      name: stripReadingAnnotation(musicInfo.metadata.musicInfo.name),
+      singer: stripReadingAnnotation(musicInfo.metadata.musicInfo.singer),
       source: musicInfo.metadata.musicInfo.source,
       albumName: musicInfo.metadata.musicInfo.meta.albumName,
       interval: musicInfo.metadata.musicInfo.interval ?? '',
@@ -52,8 +57,8 @@ export const getOtherSource = async(musicInfo: LX.Music.MusicInfo | LX.Download.
   } else {
     key = `${musicInfo.source}_${musicInfo.id}`
     searchMusicInfo = {
-      name: musicInfo.name,
-      singer: musicInfo.singer,
+      name: stripReadingAnnotation(musicInfo.name),
+      singer: stripReadingAnnotation(musicInfo.singer),
       source: musicInfo.source,
       albumName: musicInfo.meta.albumName,
       interval: musicInfo.interval ?? '',
