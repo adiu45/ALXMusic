@@ -6,7 +6,7 @@ import { clearMusicUrl, handleDislikeMusic, handlePlay, handlePlayLater, handleR
 import List, { type ListType } from './List'
 import ListMusicAdd, { type MusicAddModalType as ListMusicAddType } from '@/components/MusicAddModal'
 import ListMusicMultiAdd, { type MusicMultiAddModalType as ListAddMultiType } from '@/components/MusicMultiAddModal'
-import { createStyle } from '@/utils/tools'
+import { createStyle, toast } from '@/utils/tools'
 import { type LayoutChangeEvent, View } from 'react-native'
 import ActiveList, { type ActiveListType } from './ActiveList'
 import MultipleModeBar, { type SelectMode, type MultipleModeBarType } from './MultipleModeBar'
@@ -61,6 +61,18 @@ export default () => {
   const hancelScrollToTop = useCallback(() => {
     listRef.current?.scrollToTop()
   }, [])
+  const handleDownloadSelected = useCallback(() => {
+    const selectedList = listRef.current?.getSelectedList() ?? []
+    if (!selectedList.length) {
+      toast(global.i18n.t('alx_download_none_selected'))
+      return
+    }
+    // 本地歌曲和已下载/已在队列里的会在 addTasks 里自动跳过, 这里汇总告诉用户
+    void addTasks(selectedList, { silent: true }).then(({ added, skippedLocal, skippedExist }) => {
+      toast(global.i18n.t('alx_download_batch_summary', { added, local: skippedLocal, exist: skippedExist }), 'long')
+      if (added > 0) hancelExitSelect()
+    })
+  }, [hancelExitSelect])
 
   const showMenu = useCallback((musicInfo: LX.Music.MusicInfo, index: number, position: Position) => {
     listMenuRef.current?.show({
@@ -129,6 +141,7 @@ export default () => {
           onSwitchMode={hancelSwitchSelectMode}
           onSelectAll={isAll => listRef.current?.selectAll(isAll)}
           onExitSelectMode={hancelExitSelect}
+          onDownloadSelected={handleDownloadSelected}
         />
         <ListSearchBar
           ref={listSearchBarRef}
