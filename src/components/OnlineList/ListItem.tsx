@@ -5,6 +5,7 @@ import Text from '@/components/common/Text'
 import Badge, { type BadgeType } from '@/components/common/Badge'
 import { Icon } from '@/components/common/Icon'
 import { useI18n } from '@/lang'
+import DownloadedMark from '@/components/common/DownloadedMark'
 import { useTheme } from '@/store/theme/hook'
 import { scaleSizeH } from '@/utils/pixelRatio'
 import { LIST_ITEM_HEIGHT } from '@/config/constant'
@@ -70,6 +71,7 @@ export default memo(({ item, index, showSource, onPress, onLongPress, onShowMenu
             <Text style={styles.listItemSingleText} size={11} color={theme['c-500']} numberOfLines={1}>{singer}</Text>
           </View>
         </View>
+        <DownloadedMark item={item} />
         {
           isShowInterval ? (
             <Text size={12} color={theme['c-250']} numberOfLines={1}>{item.interval}</Text>

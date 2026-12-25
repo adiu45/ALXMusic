@@ -9,6 +9,7 @@ import { useAssertApiSupport } from '@/store/common/hook'
 import { scaleSizeH } from '@/utils/pixelRatio'
 import Text from '@/components/common/Text'
 import Badge from '@/components/common/Badge'
+import DownloadedMark from '@/components/common/DownloadedMark'
 
 export const ITEM_HEIGHT = scaleSizeH(LIST_ITEM_HEIGHT)
 
@@ -62,6 +63,7 @@ export default memo(({ item, index, activeIndex, onPress, onShowMenu, onLongPres
             </Text>
           </View>
         </View>
+        <DownloadedMark item={item} />
         {
           isShowInterval ? (
             <Text size={12} color={active ? theme['c-primary-alpha-400'] : theme['c-250']} numberOfLines={1}>{item.interval}</Text>
