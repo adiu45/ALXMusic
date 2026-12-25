@@ -22,7 +22,7 @@ import {
 import { getMusicUrl, getMusicUrlRacing, getPicPath, getLyricInfo } from '@/core/music'
 import { getMusicUrlFromOtherSources, getOtherSource } from '@/core/music/utils'
 import { takeReserve, setServedSource } from '@/core/music/urlReserve'
-import { saveMusicUrl, saveLyric } from '@/utils/data'
+import { saveMusicUrl, saveLyric, markLyricPreferCache } from '@/utils/data'
 import { requestMsg } from '@/utils/message'
 import { getRandom } from '@/utils/common'
 import { pickSmartRandomIndex } from './listenStats'
@@ -207,12 +207,13 @@ export const rematchLyric = async(): Promise<{ source: string } | null> => {
   const musicInfo = playerState.playMusicInfo.musicInfo
   if (!musicInfo) return null
   const info = 'progress' in musicInfo ? musicInfo.metadata.musicInfo : musicInfo
-  if (info.source == 'local') return null
+  // 本地歌曲同样按歌名+歌手去各平台搜, 换到的歌词存缓存并标记优先于内嵌歌词
   const currentLyric = (playerState.musicInfo.rawlrc ?? playerState.musicInfo.lrc ?? '').replace(/\s+/g, '')
   const isUsable = (lyric: string) => !!lyric && /\[\d{1,2}:.*\d{1,4}\]/.test(lyric) && lyric.replace(/\s+/g, '') != currentLyric
 
   const applyLyric = async(lyricInfo: LX.Player.LyricInfo, source: string) => {
     await saveLyric(info as LX.Music.MusicInfo, lyricInfo.rawlrcInfo).catch(() => {})
+    if (info.source == 'local') await markLyricPreferCache(info.id).catch(() => {})
     if (musicInfo.id != playerState.playMusicInfo.musicInfo?.id) return null
     setMusicInfo({
       lrc: lyricInfo.lyric,
@@ -226,7 +227,7 @@ export const rematchLyric = async(): Promise<{ source: string } | null> => {
     return { source }
   }
 
-  const candidates = await getOtherSource(info as LX.Music.MusicInfoOnline).catch(() => [] as LX.Music.MusicInfoOnline[])
+  const candidates = await getOtherSource(info).catch(() => [] as LX.Music.MusicInfoOnline[])
   // 其他平台优先, 本平台候选靠后; 上次换过的平台排到最后, 方便连续点轮换
   const ordered = [...candidates].sort((a, b) => {
     const score = (c: LX.Music.MusicInfoOnline) =>

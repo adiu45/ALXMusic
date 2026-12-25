@@ -1,5 +1,5 @@
 
-import { saveLyric, saveMusicUrl } from '@/utils/data'
+import { saveLyric, saveMusicUrl, isLyricPreferCache } from '@/utils/data'
 import { updateListMusics } from '@/core/list'
 import {
   buildLyricInfo,
@@ -200,6 +200,12 @@ export const getLyricInfo = async({ musicInfo, isRefresh, skipFileLyric, onToggl
     //   // 存在已编辑歌词
     //   return buildLyricInfo(lyricInfo)
     // }
+
+    // 重匹配过的本地歌曲: 缓存歌词优先于内嵌歌词
+    if (await isLyricPreferCache(musicInfo.id)) {
+      const cached = await getCachedLyricInfo(musicInfo)
+      if (cached?.lyric) return buildLyricInfo(cached)
+    }
 
     // 尝试读取文件内歌词
     const rawlrcInfo = await getMusicFileLyric(musicInfo.meta.filePath)

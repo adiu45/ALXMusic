@@ -377,6 +377,18 @@ export const saveLyric = async(musicInfo: LX.Music.MusicInfo, lyricInfo: LX.Musi
   }
   return saveData(`${storageDataPrefix.lyric}${musicInfo.id}`, lyricInfo)
 }
+// 本地歌曲重匹配过歌词后, 优先用缓存歌词而不是文件内嵌歌词(内嵌的可能是错的)
+const lyricPreferCacheKey = '@alx_lyric_prefer_cache_v1'
+export const markLyricPreferCache = async(id: string) => {
+  const ids = await getData<string[]>(lyricPreferCacheKey).catch(() => null)
+  const set = new Set(Array.isArray(ids) ? ids : [])
+  set.add(id)
+  return saveData(lyricPreferCacheKey, [...set])
+}
+export const isLyricPreferCache = async(id: string): Promise<boolean> => {
+  const ids = await getData<string[]>(lyricPreferCacheKey).catch(() => null)
+  return Array.isArray(ids) && ids.includes(id)
+}
 export const clearLyric = async(keys?: string[]) => {
   if (!keys) keys = (await getAllKeys()).filter(key => key.startsWith(storageDataPrefix.lyric))
   await removeDataMultiple(keys)

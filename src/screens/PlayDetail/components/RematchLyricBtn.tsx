@@ -18,11 +18,6 @@ export default () => {
       toast('当前没有正在播放的歌曲')
       return
     }
-    const info = 'progress' in musicInfo ? musicInfo.metadata.musicInfo : musicInfo
-    if (info.source == 'local') {
-      toast('本地歌曲的歌词来自文件, 不能重新匹配')
-      return
-    }
     busyRef.current = true
     toast('正在重新匹配歌词…')
     void rematchLyric().then((result) => {
