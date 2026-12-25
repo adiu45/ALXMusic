@@ -15,6 +15,7 @@ import { toast, checkStoragePermissions, requestStoragePermission } from '@/util
 // NOTE: keep this module free of imports from '@/core/music' (circular imports).
 
 const STORAGE_KEY = '@alx_download_list_v1'
+const INDEX_KEY = '@alx_downloaded_index_v1'
 const TEMP_DIR = temporaryDirectoryPath + '/alx_download'
 const DEFAULT_CONCURRENCY = 2
 const MAX_CONCURRENCY = 6
@@ -25,6 +26,8 @@ const RETRY_DELAYS = [2000, 5000, 15000]
 type Listener = (list: LX.Download.ListItem[]) => void
 
 let tasks: LX.Download.ListItem[] = []
+// 已下载文件索引 id -> 路径, 独立于下载任务列表: 清除已完成不清索引, 播放仍能认出本地文件
+let downloadedIndex: Record<string, string> = {}
 const listeners = new Set<Listener>()
 const running = new Map<string, { jobId: number }>()
 let initPromise: Promise<void> | null = null
@@ -47,6 +50,9 @@ const emit = () => {
 }
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null
+const persistIndex = () => {
+  void saveData(INDEX_KEY, downloadedIndex).catch(() => {})
+}
 const persist = () => {
   if (persistTimer) clearTimeout(persistTimer)
   persistTimer = setTimeout(() => {
@@ -94,8 +100,8 @@ const getUrlExt = (url: string) => {
   }
 }
 
-const buildFileName = (musicInfo: LX.Music.MusicInfoOnline, ext: string) => {
-  const template = settingState.setting['download.fileName']
+const buildFileName = (musicInfo: LX.Music.MusicInfoOnline, ext: string, templateOverride?: string) => {
+  const template = templateOverride ?? settingState.setting['download.fileName']
   let name = ''
   switch (template) {
     case '歌手 - 歌名':
@@ -212,19 +218,24 @@ const startNext = () => {
 
 // 下载验收: 源有时会返回十几秒的平台提示音/试听片段, 文件能下完但不是歌.
 // 用歌曲本来的时长对照实际文件时长(读不到时长时退而看文件大小), 明显对不上就判定为假文件.
-const validateDownloadedFile = async(task: LX.Download.ListItem, tempFile: string, servedSource: string) => {
-  const musicInfo = task.metadata.musicInfo
+const checkPreviewFile = async(musicInfo: LX.Music.MusicInfoOnline, filePath: string): Promise<{ isPreview: boolean, actual: number }> => {
   const expected = parseIntervalSeconds(musicInfo.interval)
   const minDur = getMinMusicDuration()
   // 本来就是短歌/时长未知: 不验收, 避免误杀
-  if (expected < Math.max(minDur, 60)) return
-  const info = await stat(tempFile).catch(() => null)
+  if (expected < Math.max(minDur, 60)) return { isPreview: false, actual: 0 }
+  const info = await stat(filePath).catch(() => null)
   const size = info ? Number(info.size) : 0
-  const metadata = await readMetadata(tempFile).catch(() => null)
+  const metadata = await readMetadata(filePath).catch(() => null)
   const actual = metadata?.interval ?? 0
   const isPreview = actual > 0
     ? actual < expected * 0.6
     : size > 0 && size < 512 * 1024
+  return { isPreview, actual }
+}
+
+const validateDownloadedFile = async(task: LX.Download.ListItem, tempFile: string, servedSource: string) => {
+  const musicInfo = task.metadata.musicInfo
+  const { isPreview, actual } = await checkPreviewFile(musicInfo, tempFile)
   if (!isPreview) return
   // 这个源对这首歌给的是假文件: 标记坏源(竞速时跳过), 并清掉可能已缓存的假链接
   markBadSource(musicInfo, servedSource)
@@ -336,6 +347,8 @@ const downloadOnce = async(task: LX.Download.ListItem, attempt: number, forceOth
     }
     tempFile = ''
 
+    downloadedIndex[task.id] = target
+    persistIndex()
     updateTask(task, {
       isComplate: true,
       status: 'completed',
@@ -398,6 +411,8 @@ export const init = async() => {
   initPromise = (async() => {
     let saved: LX.Download.ListItem[] | null = null
     try {
+      const savedIndex = await getData<Record<string, string>>(INDEX_KEY).catch(() => null)
+      if (savedIndex && typeof savedIndex == 'object') downloadedIndex = savedIndex
       saved = await getData<LX.Download.ListItem[]>(STORAGE_KEY)
     } catch (err) {
       log.error('[ALX] load download list failed', err)
@@ -447,7 +462,51 @@ export const getList = () => tasks.map(t => ({ ...t }))
 
 export const getFilePath = (musicInfo: { id: string }) => {
   const task = tasks.find(t => t.id == musicInfo.id && t.isComplate)
-  return task?.metadata.filePath ?? ''
+  return task?.metadata.filePath ?? downloadedIndex[musicInfo.id] ?? ''
+}
+
+// 扫描下载目录认文件: 记录被清掉时, 按文件名规律(三种命名模板 x 常见扩展名)在下载目录里找,
+// 找到后验时长(防提示音文件冒充), 通过就写入索引, 之后播放/批量下载都能直接认出.
+let dirListCache: { at: number, files: Map<string, string> } | null = null
+const listDownloadFiles = async(): Promise<Map<string, string>> => {
+  if (dirListCache && Date.now() - dirListCache.at < 10_000) return dirListCache.files
+  const dirs = new Set<string>()
+  const savePath = settingState.setting['download.savePath']
+  if (savePath) dirs.add(savePath)
+  dirs.add(DEFAULT_DOWNLOAD_DIR)
+  dirs.add(privateStorageDirectoryPath + '/ALXMusic/Download')
+  const files = new Map<string, string>()
+  for (const dir of dirs) {
+    const list = await readDir(dir).catch(() => null)
+    if (!list) continue
+    for (const item of list) {
+      if (item.name && !files.has(item.name)) files.set(item.name, item.path)
+    }
+  }
+  dirListCache = { at: Date.now(), files }
+  return files
+}
+
+export const findDownloadedFile = async(musicInfo: LX.Music.MusicInfoOnline): Promise<string> => {
+  await init()
+  const known = getFilePath(musicInfo)
+  if (known && await existsFile(known).catch(() => false)) return known
+  const files = await listDownloadFiles()
+  if (!files.size) return ''
+  const templates = ['歌名 - 歌手', '歌手 - 歌名', '歌名']
+  const exts = ['mp3', 'flac', 'm4a', 'aac', 'ogg', 'wav', 'ape']
+  for (const template of templates) {
+    for (const ext of exts) {
+      const path = files.get(buildFileName(musicInfo, ext, template))
+      if (!path) continue
+      const { isPreview } = await checkPreviewFile(musicInfo, path)
+      if (isPreview) continue
+      downloadedIndex[musicInfo.id] = path
+      persistIndex()
+      return path
+    }
+  }
+  return ''
 }
 
 export const getDownloadedTask = (musicInfo: { id: string }) => tasks.find(t => t.id == musicInfo.id)
@@ -470,6 +529,11 @@ export const addTasks = async(musicInfos: LX.Music.MusicInfo[], options?: { sile
       continue
     }
     const musicInfo = info as LX.Music.MusicInfoOnline
+    // 磁盘上已经有这首歌(记录可能已被清除): 跳过, 不重复下载覆盖
+    if (await findDownloadedFile(musicInfo)) {
+      skippedExist++
+      continue
+    }
     const exist = tasks.find(t => t.id == musicInfo.id)
     if (exist) {
       skippedExist++
@@ -532,7 +596,12 @@ export const removeTask = async(taskId: string, deleteFile = false) => {
   const task = tasks[index]
   pauseTask(taskId)
   tasks.splice(index, 1)
-  if (deleteFile && task.metadata.filePath) await removeFile(task.metadata.filePath)
+  if (deleteFile && task.metadata.filePath) {
+    await removeFile(task.metadata.filePath)
+    delete downloadedIndex[task.id]
+    persistIndex()
+    dirListCache = null
+  }
   emit()
   persist()
 }
@@ -540,7 +609,14 @@ export const removeTask = async(taskId: string, deleteFile = false) => {
 export const clearCompleted = async(deleteFile = false) => {
   const completed = tasks.filter(t => t.isComplate)
   for (const task of completed) {
-    if (deleteFile && task.metadata.filePath) await removeFile(task.metadata.filePath)
+    if (deleteFile && task.metadata.filePath) {
+      await removeFile(task.metadata.filePath)
+      delete downloadedIndex[task.id]
+    }
+  }
+  if (deleteFile) {
+    persistIndex()
+    dirListCache = null
   }
   tasks = tasks.filter(t => !t.isComplate)
   emit()
@@ -550,6 +626,24 @@ export const clearCompleted = async(deleteFile = false) => {
 // 设置里改了「同时下载数量」后立即生效(调大时立刻补位)
 export const applyConcurrency = () => {
   startNext()
+}
+
+// 只重新下载失败的, 不动暂停中的
+export const retryFailed = (): number => {
+  let count = 0
+  for (const task of tasks) {
+    if (task.status == 'error') {
+      task.status = 'waiting'
+      task.statusText = ''
+      count++
+    }
+  }
+  if (count) {
+    emit()
+    persist()
+    startNext()
+  }
+  return count
 }
 
 export const startAll = () => {

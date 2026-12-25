@@ -22,8 +22,7 @@ import { setServedSource } from './urlReserve'
 import { saveMusicUrl, getMusicUrl as getStoredMusicUrl } from '@/utils/data'
 import { isCached } from '@/plugins/player/utils'
 import settingState from '@/store/setting/state'
-import { getFilePath as getDownloadedFilePath } from '@/core/download'
-import { existsFile } from '@/utils/fs'
+import { findDownloadedFile } from '@/core/download'
 import { log } from '@/utils/log'
 
 
@@ -45,17 +44,9 @@ export const getMusicUrl = async({
   } else if (musicInfo.source == 'local') {
     return getLocalMusicUrl({ musicInfo, isRefresh, onToggleSource, allowToggleSource })
   } else {
-    // ALXMusic: 优先播放已下载的文件
-    const downloadedPath = getDownloadedFilePath(musicInfo)
-    if (downloadedPath) {
-      try {
-        if (await existsFile(downloadedPath)) {
-          return downloadedPath
-        }
-      } catch (err) {
-        log.warn('[ALX] check downloaded file failed', err)
-      }
-    }
+    // ALXMusic: 优先播放已下载的文件(记录被清掉时扫描下载目录认文件)
+    const downloadedPath = await findDownloadedFile(musicInfo).catch(() => '')
+    if (downloadedPath) return downloadedPath
     return getOnlineMusicUrl({ musicInfo, isRefresh, quality, onToggleSource, allowToggleSource }).catch(async err => {
       // 断网兜底: 有历史链接就先播着(缓存优先), 实在没有再把错误抛上去走换源流程
       const storedUrl = await getCachedMusicUrl(musicInfo as LX.Music.MusicInfoOnline, false)
@@ -125,16 +116,8 @@ export const getMusicUrlRacing = async({
   }
   // 默认按原曲的源记, 竞速真的换源了再覆盖
   setServedSource(info, info.source)
-  const downloadedPath = getDownloadedFilePath(info as LX.Music.MusicInfo)
-  if (downloadedPath) {
-    try {
-      if (await existsFile(downloadedPath)) {
-        return downloadedPath
-      }
-    } catch (err) {
-      log.warn('[ALX] check downloaded file failed', err)
-    }
-  }
+  const downloadedPath = await findDownloadedFile(info).catch(() => '')
+  if (downloadedPath) return downloadedPath
   // 缓存优先: 已缓存过的链接直接回放, 不联网(离线可用, 也避免每次换 URL 导致缓存失效)
   const cachedUrl = await getCachedMusicUrl(info as LX.Music.MusicInfoOnline, true)
   if (cachedUrl) return cachedUrl

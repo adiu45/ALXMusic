@@ -16,6 +16,7 @@ import {
   pauseTask,
   resumeTask,
   startAll,
+  retryFailed,
   clearCompleted,
 } from '@/core/download'
 
@@ -23,6 +24,7 @@ const DownloadView = () => {
   const t = useI18n()
   const theme = useTheme()
   const [list, setList] = useState<LX.Download.ListItem[]>([])
+  const [filter, setFilter] = useState<'all' | 'error' | 'completed' | 'running'>('all')
 
   useEffect(() => {
     let mounted = true
@@ -37,6 +39,22 @@ const DownloadView = () => {
   }, [])
 
   const completedCount = useMemo(() => list.filter(item => item.isComplate).length, [list])
+  const errorCount = useMemo(() => list.filter(item => item.status == 'error').length, [list])
+  const runningCount = useMemo(() => list.filter(item => !item.isComplate && item.status != 'error').length, [list])
+  const filteredList = useMemo(() => {
+    switch (filter) {
+      case 'error': return list.filter(item => item.status == 'error')
+      case 'completed': return list.filter(item => item.isComplate)
+      case 'running': return list.filter(item => !item.isComplate && item.status != 'error')
+      default: return list
+    }
+  }, [list, filter])
+  const filterTabs = [
+    { key: 'all', label: t('alx_download_filter_all'), count: list.length },
+    { key: 'error', label: t('alx_download_filter_error'), count: errorCount },
+    { key: 'completed', label: t('alx_download_filter_completed'), count: completedCount },
+    { key: 'running', label: t('alx_download_filter_running'), count: runningCount },
+  ] as const
   const dir = settingState.setting['download.savePath'] || global.i18n.t('alx_download_default_dir')
 
   const handlePlay = useCallback((item: LX.Download.ListItem) => {
@@ -108,11 +126,27 @@ const DownloadView = () => {
           <TouchableOpacity style={styles.headerBtn} onPress={() => { void clearCompleted(false) }}>
             <Text size={12}>{t('alx_download_clear_done')}</Text>
           </TouchableOpacity>
+          {errorCount ? (
+            <TouchableOpacity style={styles.headerBtn} onPress={() => { const n = retryFailed(); if (n) toast(t('alx_download_retry_failed_tip', { num: n })) }}>
+              <Text size={12} color={theme['c-primary']}>{t('alx_download_retry_failed')}</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+        <View style={styles.filterRow}>
+          {filterTabs.map(tab => (
+            <TouchableOpacity
+              key={tab.key}
+              style={{ ...styles.filterChip, backgroundColor: filter == tab.key ? theme['c-primary'] : 'rgba(128,128,128,0.15)' }}
+              onPress={() => { setFilter(tab.key) }}
+            >
+              <Text size={12} color={filter == tab.key ? '#fff' : theme['c-400']}>{tab.label} {tab.count}</Text>
+            </TouchableOpacity>
+          ))}
         </View>
       </View>
       {
         list.length
-          ? <FlatList data={list} keyExtractor={item => item.id} renderItem={renderItem} />
+          ? <FlatList data={filteredList} keyExtractor={item => item.id} renderItem={renderItem} />
           : <View style={styles.empty}><Text color={theme['c-400']}>{t('alx_download_empty')}</Text></View>
       }
     </View>
@@ -123,6 +157,8 @@ const styles = createStyle({
   container: { flex: 1 },
   header: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8 },
   headerActions: { flexDirection: 'row', marginTop: 6 },
+  filterRow: { flexDirection: 'row', marginTop: 8, gap: 8 },
+  filterChip: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999 },
   headerBtn: { paddingRight: 16, paddingVertical: 4 },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10 },
   rowInfo: { flex: 1, paddingRight: 8 },
