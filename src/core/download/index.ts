@@ -343,9 +343,15 @@ const downloadOnce = async(task: LX.Download.ListItem, attempt: number, forceOth
     running.set(task.id, { jobId })
     const result = await promise
     if (result.statusCode && result.statusCode >= 400) {
-      const err: any = new Error('HTTP ' + result.statusCode)
-      // 4xx 里除了超时/限流基本都是死链, 重试没意义
-      err.noRetry = result.statusCode < 500 && ![408, 425, 429].includes(result.statusCode)
+      // 死链(404等)只说明这个源给的链接失效, 正该换其他平台重试, 不能直接放弃
+      markBadSource(task.metadata.musicInfo, servedSource)
+      void clearMusicUrlByMusic(task.metadata.musicInfo).catch(() => {})
+      task.metadata.url = null
+      const err: any = new Error(global.i18n.t('alx_download_dead_link', {
+        code: result.statusCode,
+        source: servedSource.toUpperCase(),
+      }))
+      err.deadLink = true
       throw err
     }
     if (task.status != 'run') throw new Error('paused')

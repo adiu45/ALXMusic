@@ -563,5 +563,6 @@
   "alx_setting_cache_external": "外置儲存（TF 卡）",
   "alx_setting_cache_external_missing": "沒有偵測到可用的外置儲存",
   "alx_setting_cache_need_restart": "設定已儲存，重啟應用後生效",
-  "nav_more": "更多"
+  "nav_more": "更多",
+  "alx_download_dead_link": "{source} 給的連結已失效（HTTP {code}），換源重試仍失敗"
 }

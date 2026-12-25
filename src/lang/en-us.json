@@ -563,5 +563,6 @@
   "alx_setting_cache_external": "External (SD card)",
   "alx_setting_cache_external_missing": "No removable storage detected",
   "alx_setting_cache_need_restart": "Saved. Restart the app to apply.",
-  "nav_more": "More"
+  "nav_more": "More",
+  "alx_download_dead_link": "Link from {source} is dead (HTTP {code}); other sources also failed"
 }
