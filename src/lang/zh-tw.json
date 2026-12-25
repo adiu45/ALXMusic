@@ -549,6 +549,8 @@
   "alx_setting_download_concurrent": "同時下載數量",
   "alx_setting_download_concurrent_tip": "網路差時調小更穩；調大可能被音源限速",
   "alx_download_retry": "下載失敗，第 {num}/{max} 次重試...",
+  "alx_download_preview_failed": "源返回的是試聽/提示音（{sec} 秒，{source}），換源重試仍失敗",
+  "alx_download_preview_retry": "檢測到試聽/提示音，換源重試 {num}/{max}...",
   "alx_setting_cache_title": "播放快取位置",
   "alx_setting_cache_hint": "外置模式會快取到 TF 卡的應用私有目錄（Android/data/cn.alx.music/files），不需要額外權限，解除安裝會一起清除。修改後需重啟應用。",
   "alx_setting_cache_internal": "內部儲存",

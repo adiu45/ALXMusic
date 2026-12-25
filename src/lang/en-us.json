@@ -549,6 +549,8 @@
   "alx_setting_download_concurrent": "Concurrent downloads",
   "alx_setting_download_concurrent_tip": "Lower is steadier on bad networks; higher may hit source rate limits",
   "alx_download_retry": "Download failed, retrying {num}/{max}...",
+  "alx_download_preview_failed": "Source returned a preview/prompt clip ({sec}s, {source}); failed after switching sources",
+  "alx_download_preview_retry": "Preview/prompt clip detected, switching source {num}/{max}...",
   "alx_setting_cache_title": "Playback cache location",
   "alx_setting_cache_hint": "External mode stores cache in the app private folder on the SD card (Android/data/cn.alx.music/files). No extra permission is needed and it is removed on uninstall. Restart the app to apply.",
   "alx_setting_cache_internal": "Internal storage",

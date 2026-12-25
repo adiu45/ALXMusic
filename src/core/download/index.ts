@@ -1,5 +1,10 @@
 import RNFS from 'react-native-fs'
 import { getMusicUrl as getOnlineMusicUrl } from '@/core/music/online'
+import { getMusicUrlFromOtherSources } from '@/core/music/utils'
+import { getMinMusicDuration, parseIntervalSeconds } from '@/core/music/duration'
+import { markBadSource } from '@/core/music/urlReserve'
+import { readMetadata } from '@/utils/localMediaMetadata'
+import { clearMusicUrlByMusic } from '@/utils/data'
 import { cp, stat, unlink, existsFile, readDir, privateStorageDirectoryPath, temporaryDirectoryPath, mkdir, externalStorageDirectoryPath, writeFile } from '@/utils/fs'
 import { getData, saveData } from '@/plugins/storage'
 import settingState from '@/store/setting/state'
@@ -205,8 +210,35 @@ const startNext = () => {
   }
 }
 
+// 下载验收: 源有时会返回十几秒的平台提示音/试听片段, 文件能下完但不是歌.
+// 用歌曲本来的时长对照实际文件时长(读不到时长时退而看文件大小), 明显对不上就判定为假文件.
+const validateDownloadedFile = async(task: LX.Download.ListItem, tempFile: string, servedSource: string) => {
+  const musicInfo = task.metadata.musicInfo
+  const expected = parseIntervalSeconds(musicInfo.interval)
+  const minDur = getMinMusicDuration()
+  // 本来就是短歌/时长未知: 不验收, 避免误杀
+  if (expected < Math.max(minDur, 60)) return
+  const info = await stat(tempFile).catch(() => null)
+  const size = info ? Number(info.size) : 0
+  const metadata = await readMetadata(tempFile).catch(() => null)
+  const actual = metadata?.interval ?? 0
+  const isPreview = actual > 0
+    ? actual < expected * 0.6
+    : size > 0 && size < 512 * 1024
+  if (!isPreview) return
+  // 这个源对这首歌给的是假文件: 标记坏源(竞速时跳过), 并清掉可能已缓存的假链接
+  markBadSource(musicInfo, servedSource)
+  void clearMusicUrlByMusic(musicInfo).catch(() => {})
+  const err: any = new Error(global.i18n.t('alx_download_preview_failed', {
+    sec: actual > 0 ? Math.round(actual) : '?',
+    source: servedSource.toUpperCase(),
+  }))
+  err.preview = true
+  throw err
+}
+
 // 单次下载尝试: 取链接 -> 下到临时文件 -> 复制到目标目录. 失败直接抛出, 由 runTask 决定是否重试
-const downloadOnce = async(task: LX.Download.ListItem, attempt: number) => {
+const downloadOnce = async(task: LX.Download.ListItem, attempt: number, forceOtherSource = false) => {
   updateTask(task, {
     status: 'run',
     statusText: global.i18n.t('alx_download_getting_url'),
@@ -220,10 +252,24 @@ const downloadOnce = async(task: LX.Download.ListItem, attempt: number) => {
   try {
     // 重试时丢掉上一次可能已失效的链接, 重新取
     if (attempt > 0) task.metadata.url = null
-    const url = task.metadata.url ?? await getOnlineMusicUrl({
-      musicInfo: task.metadata.musicInfo,
-      isRefresh: true,
-    })
+    let servedSource: string = task.metadata.musicInfo.source
+    let url = task.metadata.url
+    if (!url) {
+      if (forceOtherSource) {
+        // 上一轮下到的是提示音/试听: 强制去其他平台竞速取链接
+        const result = await getMusicUrlFromOtherSources({
+          musicInfo: task.metadata.musicInfo,
+          quality: task.metadata.quality,
+        })
+        url = result.url
+        servedSource = result.source
+      } else {
+        url = await getOnlineMusicUrl({
+          musicInfo: task.metadata.musicInfo,
+          isRefresh: true,
+        })
+      }
+    }
     if (!url) throw new Error('empty url')
     task.metadata.url = url
     const ext = getUrlExt(url)
@@ -275,6 +321,9 @@ const downloadOnce = async(task: LX.Download.ListItem, attempt: number) => {
     }
     if (task.status != 'run') throw new Error('paused')
 
+    // 验收: 提示音/试听片段在这里被拦下, 不会标记成已完成
+    await validateDownloadedFile(task, tempFile, servedSource)
+
     const target = await getTargetPath(fileName)
     if (await existsFile(target)) await removeFile(target)
     if (isContentUri(target)) {
@@ -305,18 +354,22 @@ const runTask = async(task: LX.Download.ListItem) => {
   if (running.has(task.id)) return
   // 占位: 重试等待期间也算法在跑, 防止 startNext 重复调度同一首
   running.set(task.id, { jobId: 0 })
+  let forceOtherSource = false
   try {
     for (let attempt = 0; ; attempt++) {
       try {
-        await downloadOnce(task, attempt)
+        await downloadOnce(task, attempt, forceOtherSource)
         return
       } catch (err: any) {
         // 暂停/被移除时不算失败, 也不重试
         if (task.status != 'run') return
+        if (err?.preview) forceOtherSource = true
         if (err?.noRetry || attempt >= MAX_RETRY) throw err
         log.warn('[ALX] download attempt failed, will retry', task.id, attempt + 1, err?.message ?? err)
         updateTask(task, {
-          statusText: global.i18n.t('alx_download_retry', { num: attempt + 1, max: MAX_RETRY }),
+          statusText: err?.preview
+            ? global.i18n.t('alx_download_preview_retry', { num: attempt + 1, max: MAX_RETRY })
+            : global.i18n.t('alx_download_retry', { num: attempt + 1, max: MAX_RETRY }),
           speed: '',
         })
         await sleep(RETRY_DELAYS[attempt] ?? RETRY_DELAYS[RETRY_DELAYS.length - 1])
@@ -358,6 +411,28 @@ export const init = async() => {
       }))
     }
     emit()
+    // 顺带验收以前已完成的下载: 提示音/试听文件改标失败, 播放时就不会优先播它,
+    // 用户清除已完成/重新下载时也能一眼看到哪些是源的问题
+    void (async() => {
+      let changed = false
+      for (const task of tasks) {
+        if (!task.isComplate || !task.metadata.filePath) continue
+        try {
+          await validateDownloadedFile(task, task.metadata.filePath, task.metadata.musicInfo.source)
+        } catch (err: any) {
+          if (!err?.preview) continue
+          task.isComplate = false
+          task.status = 'error'
+          task.statusText = err.message
+          task.progress = 0
+          changed = true
+        }
+      }
+      if (changed) {
+        emit()
+        persist()
+      }
+    })()
   })()
   return initPromise
 }
