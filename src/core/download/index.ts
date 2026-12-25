@@ -377,15 +377,28 @@ export const getFilePath = (musicInfo: { id: string }) => {
 
 export const getDownloadedTask = (musicInfo: { id: string }) => tasks.find(t => t.id == musicInfo.id)
 
-export const addTasks = async(musicInfos: LX.Music.MusicInfo[]) => {
+export interface AddTasksResult {
+  added: number
+  skippedLocal: number
+  skippedExist: number
+}
+
+export const addTasks = async(musicInfos: LX.Music.MusicInfo[], options?: { silent?: boolean }): Promise<AddTasksResult> => {
   await init()
   let added = 0
+  let skippedLocal = 0
+  let skippedExist = 0
   for (const info of musicInfos) {
-    if (info.source == 'local') continue
+    // 本地歌曲已经在手机里了, 批量下载时自动跳过
+    if (info.source == 'local') {
+      skippedLocal++
+      continue
+    }
     const musicInfo = info as LX.Music.MusicInfoOnline
     const exist = tasks.find(t => t.id == musicInfo.id)
     if (exist) {
-      if (exist.isComplate) toast(global.i18n.t('alx_download_tip_exists'))
+      skippedExist++
+      if (exist.isComplate && !options?.silent) toast(global.i18n.t('alx_download_tip_exists'))
       continue
     }
     tasks.unshift({
@@ -412,9 +425,9 @@ export const addTasks = async(musicInfos: LX.Music.MusicInfo[]) => {
     emit()
     persist()
     startNext()
-    toast(global.i18n.t('alx_download_added', { num: added }))
+    if (!options?.silent) toast(global.i18n.t('alx_download_added', { num: added }))
   }
-  return added
+  return { added, skippedLocal, skippedExist }
 }
 
 export const pauseTask = (taskId: string) => {
