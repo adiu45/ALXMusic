@@ -148,11 +148,23 @@ const getDefaultDownloadDir = async() => {
 
 let fallbackNoticeShown = false
 
-const getTargetPath = async(fileName: string) => {
+const getTargetPath = async(fileName: string, folder?: string) => {
+  const sub = folder ? sanitizeFileName(folder) : ''
+  const withFolder = async(base: string) => {
+    if (!sub) return base + '/' + fileName
+    const dir = base + '/' + sub
+    try {
+      await ensureDir(dir)
+      return dir + '/' + fileName
+    } catch {
+      // 子文件夹建不了(比如自定义目录权限问题): 退回根目录, 先保证能下载
+      return base + '/' + fileName
+    }
+  }
   const savePath = settingState.setting['download.savePath']
-  if (savePath) return savePath + '/' + fileName
+  if (savePath) return withFolder(savePath)
   const publicDir = await getDefaultDownloadDir()
-  if (publicDir) return publicDir + '/' + fileName
+  if (publicDir) return withFolder(publicDir)
   if (!fallbackNoticeShown) {
     fallbackNoticeShown = true
     log.warn('[ALX] fallback to private download dir')
@@ -160,7 +172,7 @@ const getTargetPath = async(fileName: string) => {
   }
   const dir = privateStorageDirectoryPath + '/ALXMusic/Download'
   await ensureDir(dir)
-  return dir + '/' + fileName
+  return withFolder(dir)
 }
 
 const removeFile = async(path: string) => {
@@ -250,6 +262,12 @@ const validateDownloadedFile = async(task: LX.Download.ListItem, tempFile: strin
 
 // 单次下载尝试: 取链接 -> 下到临时文件 -> 复制到目标目录. 失败直接抛出, 由 runTask 决定是否重试
 const downloadOnce = async(task: LX.Download.ListItem, attempt: number, forceOtherSource = false) => {
+  // 最后一轮重试降一档音质: 高音质链接拿不到时, 低音质往往有
+  const qualityOrder: LX.Quality[] = ['flac24bit', 'flac', '320k', '192k', '128k']
+  const baseQuality = task.metadata.quality
+  const quality = attempt >= MAX_RETRY
+    ? qualityOrder[Math.min(qualityOrder.indexOf(baseQuality) + 1, qualityOrder.length - 1)] ?? baseQuality
+    : baseQuality
   updateTask(task, {
     status: 'run',
     statusText: global.i18n.t('alx_download_getting_url'),
@@ -270,7 +288,7 @@ const downloadOnce = async(task: LX.Download.ListItem, attempt: number, forceOth
         // 上一轮下到的是提示音/试听: 强制去其他平台竞速取链接
         const result = await getMusicUrlFromOtherSources({
           musicInfo: task.metadata.musicInfo,
-          quality: task.metadata.quality,
+          quality,
         })
         url = result.url
         servedSource = result.source
@@ -335,7 +353,7 @@ const downloadOnce = async(task: LX.Download.ListItem, attempt: number, forceOth
     // 验收: 提示音/试听片段在这里被拦下, 不会标记成已完成
     await validateDownloadedFile(task, tempFile, servedSource)
 
-    const target = await getTargetPath(fileName)
+    const target = await getTargetPath(fileName, task.metadata.folder)
     if (await existsFile(target)) await removeFile(target)
     if (isContentUri(target)) {
       await cp(tempFile, target)
@@ -376,7 +394,8 @@ const runTask = async(task: LX.Download.ListItem) => {
       } catch (err: any) {
         // 暂停/被移除时不算失败, 也不重试
         if (task.status != 'run') return
-        if (err?.preview) forceOtherSource = true
+        // 任何失败下一轮都换其他平台竞速, 不再对着同一个源反复重试
+        forceOtherSource = true
         if (err?.noRetry || attempt >= MAX_RETRY) throw err
         log.warn('[ALX] download attempt failed, will retry', task.id, attempt + 1, err?.message ?? err)
         updateTask(task, {
@@ -480,7 +499,15 @@ const listDownloadFiles = async(): Promise<Map<string, string>> => {
     const list = await readDir(dir).catch(() => null)
     if (!list) continue
     for (const item of list) {
-      if (item.name && !files.has(item.name)) files.set(item.name, item.path)
+      if (!item.name) continue
+      if (item.isDirectory) {
+        // 歌单子文件夹(也包括用户手动建的): 往里扫一层, 文件名不变就能认出来
+        const sub = await readDir(item.path).catch(() => null)
+        if (!sub) continue
+        for (const subItem of sub) {
+          if (subItem.name && !subItem.isDirectory && !files.has(subItem.name)) files.set(subItem.name, subItem.path)
+        }
+      } else if (!files.has(item.name)) files.set(item.name, item.path)
     }
   }
   dirListCache = { at: Date.now(), files }
@@ -517,7 +544,7 @@ export interface AddTasksResult {
   skippedExist: number
 }
 
-export const addTasks = async(musicInfos: LX.Music.MusicInfo[], options?: { silent?: boolean }): Promise<AddTasksResult> => {
+export const addTasks = async(musicInfos: LX.Music.MusicInfo[], options?: { silent?: boolean, folder?: string }): Promise<AddTasksResult> => {
   await init()
   let added = 0
   let skippedLocal = 0
@@ -538,6 +565,8 @@ export const addTasks = async(musicInfos: LX.Music.MusicInfo[], options?: { sile
     if (exist) {
       skippedExist++
       if (exist.isComplate && !options?.silent) toast(global.i18n.t('alx_download_tip_exists'))
+      // 旧的失败任务从歌单重新加入时, 补上歌单子文件夹
+      if (!exist.isComplate && options?.folder && !exist.metadata.folder) exist.metadata.folder = options.folder
       continue
     }
     tasks.unshift({
@@ -556,6 +585,7 @@ export const addTasks = async(musicInfos: LX.Music.MusicInfo[], options?: { sile
         ext: 'mp3',
         fileName: '',
         filePath: '',
+        folder: options?.folder,
       },
     })
     added++

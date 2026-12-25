@@ -55,6 +55,8 @@ declare namespace LX {
         ext: FileExt
         fileName: string
         filePath: string
+        // 下载时所属歌单名: 文件放进下载目录下的同名子文件夹
+        folder?: string
       }
     }
 

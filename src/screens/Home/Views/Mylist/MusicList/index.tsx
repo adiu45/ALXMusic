@@ -61,6 +61,7 @@ export default () => {
   const hancelScrollToTop = useCallback(() => {
     listRef.current?.scrollToTop()
   }, [])
+  const getActiveListName = useCallback(() => listState.allList.find(list => list.id == listState.activeListId)?.name, [])
   const handleDownloadSelected = useCallback(() => {
     const selectedList = listRef.current?.getSelectedList() ?? []
     if (!selectedList.length) {
@@ -68,11 +69,11 @@ export default () => {
       return
     }
     // 本地歌曲和已下载/已在队列里的会在 addTasks 里自动跳过, 这里汇总告诉用户
-    void addTasks(selectedList, { silent: true }).then(({ added, skippedLocal, skippedExist }) => {
+    void addTasks(selectedList, { silent: true, folder: getActiveListName() }).then(({ added, skippedLocal, skippedExist }) => {
       toast(global.i18n.t('alx_download_batch_summary', { added, local: skippedLocal, exist: skippedExist }), 'long')
       if (added > 0) hancelExitSelect()
     })
-  }, [hancelExitSelect])
+  }, [hancelExitSelect, getActiveListName])
 
   const showMenu = useCallback((musicInfo: LX.Music.MusicInfo, index: number, position: Position) => {
     listMenuRef.current?.show({
@@ -179,7 +180,7 @@ export default () => {
         onChangePosition={info => musicPositionModalRef.current?.show(info)}
         onToggleSource={info => musicToggleModalRef.current?.show(info)}
         onRemoveCache={info => { void clearMusicUrl(info.musicInfo) }}
-        onDownload={info => { void addTasks([info.musicInfo]) }}
+        onDownload={info => { void addTasks([info.musicInfo], { folder: getActiveListName() }) }}
       />
       <MetadataEditModal
         ref={metadataEditTypeRef}
