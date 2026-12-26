@@ -3,7 +3,10 @@ import { log, setUserApiList, setUserApiStatus } from '@/core/userApi'
 import settingState from '@/store/setting/state'
 import BackgroundTimer from 'react-native-background-timer'
 import { fetchData } from './request'
-import { getUserApiList } from '@/utils/data'
+import { addUserApi, getUserApiList } from '@/utils/data'
+import { getData, saveData } from '@/plugins/storage'
+import { updateSetting } from '@/core/common'
+import { BUNDLED_SOURCES } from './bundledSources'
 import { confirmDialog, openUrl, tipDialog } from '@/utils/tools'
 
 
@@ -252,5 +255,29 @@ export default async(setting: LX.AppSetting) => {
     }
   })
 
-  setUserApiList(await getUserApiList())
+  // 内嵌音源(bundled-sources 分支): 首次启动自动导入三个源, 只做一次;
+  // 已有同名源不重复添加, 已选了源的不覆盖; 全新安装默认启用裤佬
+  try {
+    const seeded = await getData<boolean>('@alx_bundled_sources_seeded_v1')
+    let list = await getUserApiList()
+    if (!seeded) {
+      for (const bundled of BUNDLED_SOURCES) {
+        const key = bundled.name.replace(/音源|源/g, '')
+        if (list.some(api => api.name?.includes(key))) continue
+        list.push(await addUserApi(bundled.script))
+      }
+      await saveData('@alx_bundled_sources_seeded_v1', true)
+      if (!setting['common.apiSource']) {
+        const target = list.find(api => api.name?.includes('裤佬'))
+        if (target) {
+          setting['common.apiSource'] = target.id
+          updateSetting({ 'common.apiSource': target.id })
+        }
+      }
+    }
+    setUserApiList(list)
+  } catch (err) {
+    console.log('bundled sources seed failed', err)
+    setUserApiList(await getUserApiList())
+  }
 }
