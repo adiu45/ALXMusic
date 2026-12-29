@@ -246,6 +246,15 @@ export const getPlayQuality = (highQuality: LX.Quality, musicInfo: LX.Music.Musi
 
 const currentApiSource = () => settingState.setting['common.apiSource'] || ''
 
+const QUALITY_ORDER: LX.Quality[] = ['flac24bit', 'flac', '320k', '192k', '128k']
+// 指定音质在候选源上不存在时, 自动降到它实际有的最高音质.
+// 否则播放能用 128k 的源, 下载却因要求 320k/flac 被整源跳过.
+const resolveCandidateQuality = (musicInfo: LX.Music.MusicInfoOnline, quality?: LX.Quality): LX.Quality | null => {
+  if (!quality) return getPlayQuality(settingState.setting['player.playQuality'], musicInfo)
+  const start = Math.max(QUALITY_ORDER.indexOf(quality), 0)
+  return QUALITY_ORDER.slice(start).find(q => musicInfo.meta._qualitys[q]) ?? null
+}
+
 /**
  * 并行竞速换源: 所有能拿到目标音质的源**同时全上**, 第一个经过验证真的能播的胜出.
  * 不做健康度过滤/排序/冷却, 也不限制并发数 -- 某些源对某首歌不行不代表对别的歌不行,
@@ -269,8 +278,8 @@ export const raceOtherSourceMusicUrl = async({ musicInfos, quality, onToggleSour
     if (seen.has(mi.source)) continue
     // 这首歌上已经播放失败过的源不再浪费一次请求
     if (isBadSource(owner ?? mi, mi.source)) continue
-    const q = quality ?? getPlayQuality(settingState.setting['player.playQuality'], mi)
-    if (!mi.meta._qualitys[q]) continue
+    const q = resolveCandidateQuality(mi, quality)
+    if (!q) continue
     // 元信息就写着不到阈值(且原曲本该更长) -> 基本是试听片段, 直接跳过
     const candDur = parseIntervalSeconds(mi.interval)
     if (minDur > 0 && ownerDur >= minDur && candDur > 0 && candDur < minDur) continue
@@ -300,7 +309,7 @@ export const raceOtherSourceMusicUrl = async({ musicInfos, quality, onToggleSour
 
     for (const mi of batch) {
       const t0 = Date.now()
-      const q = quality ?? getPlayQuality(settingState.setting['player.playQuality'], mi)
+      const q = resolveCandidateQuality(mi, quality) ?? '128k'
       let reqPromise: Promise<{ url: string, type: LX.Quality }>
       try {
         reqPromise = musicSdk[mi.source].getMusicUrl(toOldMusicInfo(mi), q).promise
@@ -360,8 +369,8 @@ export const getMusicUrlFromAllSources = async({ musicInfo, quality, onToggleSou
       if (settled || tried.has(mi.source)) return
       if (!assertApiSupport(mi.source)) return
       if (isBadSource(musicInfo, mi.source)) return
-      const q = quality ?? getPlayQuality(settingState.setting['player.playQuality'], mi)
-      if (!mi.meta._qualitys[q]) return
+      const q = resolveCandidateQuality(mi, quality)
+      if (!q) return
       const candDur = parseIntervalSeconds(mi.interval)
       if (minDur > 0 && ownerDur >= minDur && candDur > 0 && candDur < minDur) return
       tried.add(mi.source)
