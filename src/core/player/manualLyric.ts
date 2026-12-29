@@ -116,7 +116,8 @@ export const fetchManualLyric = async(candidate: ManualLyricCandidate): Promise<
   }
   if (!candidate.musicInfo) throw new Error('候选信息不完整')
   const lyricInfo = await getLyricInfo({ musicInfo: candidate.musicInfo, isRefresh: true })
-  if (!/\[\d{1,2}:.*\d{1,4}\]/.test(lyricInfo.rawlrcInfo.lyric ?? lyricInfo.lyric)) {
+  const rawLyric = lyricInfo.rawlrcInfo.lyric ?? lyricInfo.lyric
+  if (!/\[\d{1,2}:.*\d{1,4}\]/.test(rawLyric)) {
     throw new Error('该候选没有同步歌词')
   }
   return lyricInfo
@@ -159,6 +160,6 @@ export const applyManualLyric = async(
 
 export const lyricPreviewLines = (lyric: string, count = 6): string[] => lyric
   .split(/\r?\n/)
-  .map(line => line.replace(/\[\d{1,2}:\d{2}(?:\.\d+)?\]/g, '').trim())
+  .map(line => line.replace(/\[(?:\d{1,2}:){1,2}\d{2}(?:\.\d+)?\]/g, '').trim())
   .filter(Boolean)
   .slice(0, count)

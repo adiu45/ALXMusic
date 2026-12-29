@@ -129,7 +129,7 @@ export default () => {
             <View style={styles.actionRow}>
               <CheckBox check={fixTags} onChange={setFixTags} label="同时修正歌名/歌手" />
               <TouchableOpacity style={[styles.searchBtn, { backgroundColor: theme['c-primary'] }]} disabled={searching} onPress={() => { void handleSearch(name, singer) }}>
-                <Text size={14} color={theme['c-button-font']}>{searching ? '搜索中…' : '搜索'}</Text>
+                <Text size={14} color="#fff">{searching ? '搜索中…' : '搜索'}</Text>
               </TouchableOpacity>
             </View>
             {searching
@@ -166,7 +166,7 @@ export default () => {
                   disabled={!preview || applying}
                   onPress={() => { void handleApply() }}
                 >
-                  <Text size={14} color={theme['c-button-font']}>{applying ? '应用中…' : '用这份歌词'}</Text>
+                  <Text size={14} color="#fff">{applying ? '应用中…' : '用这份歌词'}</Text>
                 </TouchableOpacity>
               </View>
             )}
