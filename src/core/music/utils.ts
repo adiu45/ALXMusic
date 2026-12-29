@@ -20,6 +20,7 @@ import {
 } from './sourceHealth'
 import { isBadSource, saveReserve } from './urlReserve'
 import { getMinMusicDuration, parseIntervalSeconds } from './duration'
+import { getLrclibLyricInfo } from './lrclib'
 
 
 // 去掉歌手/歌名里括号中的读音备注, 如 松任谷由実(まつとうやゆみ) -> 松任谷由実
@@ -703,18 +704,26 @@ export const handleGetOnlineLyricInfo = async({ musicInfo, onToggleSource, isRef
     if (!allowToggleSource) throw err
 
     onToggleSource()
-    // eslint-disable-next-line @typescript-eslint/promise-function-async
-    return getOtherSource(musicInfo).then(otherSource => {
+    return getOtherSource(musicInfo).then(async otherSource => {
       // console.log('find otherSource', otherSource.length)
       if (otherSource.length) {
-        return getOnlineOtherSourceLyricInfo({
-          musicInfos: [...otherSource],
-          onToggleSource,
-          isRefresh,
-          retryedSource: [musicInfo.source],
-        })
+        try {
+          return await getOnlineOtherSourceLyricInfo({
+            musicInfos: [...otherSource],
+            onToggleSource,
+            isRefresh,
+            retryedSource: [musicInfo.source],
+          })
+        } catch {}
       }
-      throw err
-    })
+      // 平台都找不到时, 后台自动去 LRCLIB 找同步歌词
+      const lyricInfo = await getLrclibLyricInfo({
+        name: musicInfo.name,
+        singer: musicInfo.singer,
+        albumName: musicInfo.meta.albumName,
+        interval: musicInfo.interval,
+      })
+      return { musicInfo, lyricInfo, isFromCache: false }
+    }).catch(() => { throw err })
   })
 }

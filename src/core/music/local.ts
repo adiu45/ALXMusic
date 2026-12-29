@@ -15,6 +15,7 @@ import {
 import { getLocalFilePath } from '@/utils/music'
 import { readLyric, readPic } from '@/utils/localMediaMetadata'
 import { stat } from '@/utils/fs'
+import { getLrclibLyricInfo } from './lrclib'
 
 const getOtherSourceByLocal = async<T>(musicInfo: LX.Music.MusicInfoLocal, handler: (infos: LX.Music.MusicInfoOnline[]) => Promise<T>) => {
   let result: LX.Music.MusicInfoOnline[] = []
@@ -224,14 +225,26 @@ export const getLyricInfo = async({ musicInfo, isRefresh, skipFileLyric, onToggl
   } catch {}
 
   onToggleSource()
-  return getOtherSourceByLocal(musicInfo, async(otherSource) => {
-    return getOnlineOtherSourceLyricInfo({ musicInfos: [...otherSource], onToggleSource, isRefresh }).then(async({ lyricInfo, musicInfo: targetMusicInfo, isFromCache }) => {
-      void saveLyric(musicInfo, lyricInfo)
+  try {
+    return await getOtherSourceByLocal(musicInfo, async(otherSource) => {
+      return getOnlineOtherSourceLyricInfo({ musicInfos: [...otherSource], onToggleSource, isRefresh }).then(async({ lyricInfo, musicInfo: targetMusicInfo, isFromCache }) => {
+        void saveLyric(musicInfo, lyricInfo)
 
-      if (isFromCache) return buildLyricInfo(lyricInfo)
-      void saveLyric(targetMusicInfo, lyricInfo)
+        if (isFromCache) return buildLyricInfo(lyricInfo)
+        void saveLyric(targetMusicInfo, lyricInfo)
 
-      return buildLyricInfo(lyricInfo)
+        return buildLyricInfo(lyricInfo)
+      })
     })
-  })
+  } catch {
+    // 平台都找不到时, 后台自动去 LRCLIB 找同步歌词; 仍找不到才交给手动候选窗
+    const lyricInfo = await getLrclibLyricInfo({
+      name: musicInfo.name,
+      singer: musicInfo.singer,
+      albumName: musicInfo.meta.albumName,
+      interval: musicInfo.interval,
+    })
+    void saveLyric(musicInfo, lyricInfo)
+    return buildLyricInfo(lyricInfo)
+  }
 }
