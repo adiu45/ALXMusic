@@ -67,6 +67,16 @@ declare global {
       'common.showExitBtn': boolean
 
       /**
+       * 是否显示歌单广场页面
+       */
+      'common.showSongListPage': boolean
+
+      /**
+       * 是否显示排行榜页面
+       */
+      'common.showLeaderboardPage': boolean
+
+      /**
        * 使用系统文件选择器
        */
       'common.useSystemFileSelector': boolean

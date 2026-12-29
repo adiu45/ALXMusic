@@ -11,7 +11,8 @@ import commonState, { type InitState as CommonState } from '@/store/common/state
 import { createStyle } from '@/utils/tools'
 import PagerView, { type PageScrollStateChangedNativeEvent, type PagerViewOnPageSelectedEvent } from 'react-native-pager-view'
 import { setNavActiveId } from '@/core/common'
-import settingState from '@/store/setting/state'
+import { getVisibleNavMenus, resolveVisibleNavId, type NAV_ID_Type } from '@/config/constant'
+import { useSettingValue } from '@/store/setting/hook'
 
 const hideKeys = [
   'list.isShowAlbumName',
@@ -250,146 +251,86 @@ const DownloadPage = () => {
 
   return visible ? component : null
 }
-const viewMap = {
-  nav_search: 0,
-  nav_songlist: 1,
-  nav_top: 2,
-  nav_love: 3,
-  nav_download: 4,
-  nav_more: 5,
-  nav_setting: 6,
+const pageComponents: Record<NAV_ID_Type, () => React.JSX.Element | null> = {
+  nav_search: SearchPage,
+  nav_songlist: SongListPage,
+  nav_top: LeaderboardPage,
+  nav_love: MylistPage,
+  nav_download: DownloadPage,
+  nav_more: MorePage,
+  nav_setting: SettingPage,
 }
-const indexMap = [
-  'nav_search',
-  'nav_songlist',
-  'nav_top',
-  'nav_love',
-  'nav_download',
-  'nav_more',
-  'nav_setting',
-] as const
 
 const Main = () => {
   const pagerViewRef = useRef<ComponentRef<typeof PagerView>>(null)
-  let activeIndexRef = useRef(viewMap[commonState.navActiveId])
-  // const isScrollingRef = useRef(false)
-  // const scrollPositionRef = useRef(-1)
-
-  // const handlePageScroll = useCallback(({ nativeEvent }) => {
-  //   console.log(nativeEvent.offset, activeIndexRef.current)
-  //   // if (activeIndexRef.current == -1) return
-  //   // if (nativeEvent.offset == 0) {
-  //   //   isScrollingRef.current = false
-
-  //   //   const index = nativeEvent.position
-  //   //   if (activeIndexRef.current == index) return
-  //   //   activeIndexRef.current = index
-  //   //   setNavActiveIndex(index)
-  //   // } else if (!isScrollingRef.current) {
-  //   //   isScrollingRef.current = true
-  //   // }
-  // }, [setNavActiveIndex])
+  const showSongListPage = useSettingValue('common.showSongListPage')
+  const showLeaderboardPage = useSettingValue('common.showLeaderboardPage')
+  const homePageScroll = useSettingValue('common.homePageScroll')
+  const visibleIds = useMemo(() => getVisibleNavMenus({
+    'common.showSongListPage': showSongListPage,
+    'common.showLeaderboardPage': showLeaderboardPage,
+  }).map(menu => menu.id), [showLeaderboardPage, showSongListPage])
+  const visibleIdsRef = useRef(visibleIds)
+  const activeIndexRef = useRef(Math.max(0, visibleIds.indexOf(resolveVisibleNavId(commonState.navActiveId, {
+    'common.showSongListPage': showSongListPage,
+    'common.showLeaderboardPage': showLeaderboardPage,
+  }))))
 
   const onPageSelected = useCallback(({ nativeEvent }: PagerViewOnPageSelectedEvent) => {
-    // console.log(nativeEvent)
     activeIndexRef.current = nativeEvent.position
-    if (activeIndexRef.current != viewMap[commonState.navActiveId]) {
-      setNavActiveId(indexMap[activeIndexRef.current])
-    }
+    const id = visibleIdsRef.current[activeIndexRef.current]
+    if (id && id != commonState.navActiveId) setNavActiveId(id)
   }, [])
 
   const onPageScrollStateChanged = useCallback(({ nativeEvent }: PageScrollStateChangedNativeEvent) => {
-    // console.log(nativeEvent)
     const idle = nativeEvent.pageScrollState == 'idle'
     if (global.lx.homePagerIdle != idle) global.lx.homePagerIdle = idle
-    // if (nativeEvent.pageScrollState != 'idle') return
-    // if (scrollPositionRef.current != commonState.navActiveIndex) {
-    //   setNavActiveIndex(scrollPositionRef.current)
-    // }
-    // if (activeIndexRef.current == -1) return
-    // if (nativeEvent.offset == 0) {
-    //   isScrollingRef.current = false
-
-    //   const index = nativeEvent.position
-    //   if (activeIndexRef.current == index) return
-    //   activeIndexRef.current = index
-    //   setNavActiveIndex(index)
-    // } else if (!isScrollingRef.current) {
-    //   isScrollingRef.current = true
-    // }
   }, [])
 
   useEffect(() => {
+    visibleIdsRef.current = visibleIds
+    const index = Math.max(0, visibleIds.indexOf(resolveVisibleNavId(commonState.navActiveId, {
+      'common.showSongListPage': showSongListPage,
+      'common.showLeaderboardPage': showLeaderboardPage,
+    })))
+    activeIndexRef.current = index
+    requestAnimationFrame(() => {
+      pagerViewRef.current?.setPageWithoutAnimation(index)
+    })
+  }, [showLeaderboardPage, showSongListPage, visibleIds])
+
+  useEffect(() => {
     const handleUpdate = (id: CommonState['navActiveId']) => {
-      const index = viewMap[id]
-      if (activeIndexRef.current == index) return
+      const index = visibleIdsRef.current.indexOf(id)
+      if (index < 0 || activeIndexRef.current == index) return
       activeIndexRef.current = index
       pagerViewRef.current?.setPageWithoutAnimation(index)
     }
-    const handleConfigUpdate = (keys: Array<keyof LX.AppSetting>, setting: Partial<LX.AppSetting>) => {
-      if (!keys.includes('common.homePageScroll')) return
-      pagerViewRef.current?.setScrollEnabled(setting['common.homePageScroll']!)
-    }
-    // window.requestAnimationFrame(() => pagerViewRef.current && pagerViewRef.current.setPage(activeIndexRef.current))
     global.state_event.on('navActiveIdUpdated', handleUpdate)
-    global.state_event.on('configUpdated', handleConfigUpdate)
     return () => {
       global.state_event.off('navActiveIdUpdated', handleUpdate)
-      global.state_event.off('configUpdated', handleConfigUpdate)
     }
   }, [])
 
-
-  const component = useMemo(() => (
+  return (
     <PagerView ref={pagerViewRef}
       initialPage={activeIndexRef.current}
-      // onPageScroll={handlePageScroll}
       offscreenPageLimit={1}
       onPageSelected={onPageSelected}
       onPageScrollStateChanged={onPageScrollStateChanged}
-      scrollEnabled={settingState.setting['common.homePageScroll']}
+      scrollEnabled={homePageScroll}
       style={styles.pagerView}
     >
-      <View collapsable={false} key="nav_search" style={styles.pageStyle}>
-        <SearchPage />
-      </View>
-      <View collapsable={false} key="nav_songlist" style={styles.pageStyle}>
-        <SongListPage />
-      </View>
-      <View collapsable={false} key="nav_top" style={styles.pageStyle}>
-        <LeaderboardPage />
-      </View>
-      <View collapsable={false} key="nav_love" style={styles.pageStyle}>
-        <MylistPage />
-      </View>
-      <View collapsable={false} key="nav_download" style={styles.pageStyle}>
-        <DownloadPage />
-      </View>
-      <View collapsable={false} key="nav_more" style={styles.pageStyle}>
-        <MorePage />
-      </View>
-      <View collapsable={false} key="nav_setting" style={styles.pageStyle}>
-        <SettingPage />
-      </View>
-      {/* <View collapsable={false} key="nav_search" style={styles.pageStyle}>
-        <Search />
-      </View>
-      <View collapsable={false} key="nav_songlist" style={styles.pageStyle}>
-        <SongList />
-      </View>
-      <View collapsable={false} key="nav_top" style={styles.pageStyle}>
-        <Leaderboard />
-      </View>
-      <View collapsable={false} key="nav_love" style={styles.pageStyle}>
-        <Mylist />
-      </View>
-      <View collapsable={false} key="nav_setting" style={styles.pageStyle}>
-        <Setting />
-      </View> */}
+      {visibleIds.map(id => {
+        const Page = pageComponents[id]
+        return (
+          <View collapsable={false} key={id} style={styles.pageStyle}>
+            <Page />
+          </View>
+        )
+      })}
     </PagerView>
-  ), [onPageScrollStateChanged, onPageSelected])
-
-  return component
+  )
 }
 
 const styles = createStyle({

@@ -9,7 +9,7 @@ import settingState from '@/store/setting/state'
 import commonActions from '@/store/common/action'
 import commonState, { type InitState as CommonStateType } from '@/store/common/state'
 
-import { storageDataPrefix } from '@/config/constant'
+import { isNavMenuVisible, resolveVisibleNavId, storageDataPrefix } from '@/config/constant'
 import { saveData } from '@/plugins/storage'
 import { throttle } from '@/utils/common'
 import { getSelectedManagedFolder, saveFontSize, saveViewPrevState, setSelectedManagedFolder } from '@/utils/data'
@@ -38,6 +38,14 @@ export const initSetting = async() => {
 export const updateSetting = (setting: Partial<LX.AppSetting>) => {
   settingActions.updateSetting(setting)
   throttleSaveSetting()
+
+  // 隐藏当前页面后回到「我的列表」; 若正在设置页, 则修正返回时要去的上一页
+  if (!isNavMenuVisible(commonState.navActiveId, settingState.setting)) {
+    setNavActiveId('nav_love')
+  } else if (!isNavMenuVisible(commonState.lastNavActiveId, settingState.setting)) {
+    commonActions.setLastNavActiveId('nav_love')
+    saveViewPrevState({ id: 'nav_love' })
+  }
 }
 
 export const setLanguage = (locale: Parameters<typeof applyLanguage>[0]) => {
@@ -81,11 +89,12 @@ export const removeComponentId = (name: string) => {
 }
 
 export const setNavActiveId = (id: Parameters<typeof commonActions.setNavActiveId>['0']) => {
-  if (id == commonState.navActiveId) return
-  commonActions.setNavActiveId(id)
-  if (id != 'nav_setting') {
-    commonActions.setLastNavActiveId(id)
-    saveViewPrevState({ id })
+  const visibleId = resolveVisibleNavId(id, settingState.setting)
+  if (visibleId == commonState.navActiveId) return
+  commonActions.setNavActiveId(visibleId)
+  if (visibleId != 'nav_setting') {
+    commonActions.setLastNavActiveId(visibleId)
+    saveViewPrevState({ id: visibleId })
   }
 }
 

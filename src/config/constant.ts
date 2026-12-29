@@ -112,6 +112,24 @@ export const NAV_MENUS = [
 
 export type NAV_ID_Type = typeof NAV_MENUS[number]['id']
 
+export const isNavMenuVisible = (
+  id: NAV_ID_Type,
+  setting: Pick<LX.AppSetting, 'common.showSongListPage' | 'common.showLeaderboardPage'>,
+) => {
+  if (id == 'nav_songlist') return setting['common.showSongListPage']
+  if (id == 'nav_top') return setting['common.showLeaderboardPage']
+  return true
+}
+
+export const getVisibleNavMenus = (
+  setting: Pick<LX.AppSetting, 'common.showSongListPage' | 'common.showLeaderboardPage'>,
+) => NAV_MENUS.filter(menu => isNavMenuVisible(menu.id, setting))
+
+export const resolveVisibleNavId = (
+  id: NAV_ID_Type,
+  setting: Pick<LX.AppSetting, 'common.showSongListPage' | 'common.showLeaderboardPage'>,
+): NAV_ID_Type => isNavMenuVisible(id, setting) ? id : 'nav_love'
+
 export const LXM_FILE_EXT_RXP = ['json', 'lxmc', 'bin']
 export const USER_API_SOURCE_FILE_EXT_RXP = ['js']
 

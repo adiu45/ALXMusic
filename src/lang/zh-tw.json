@@ -281,6 +281,8 @@
   "setting_basic_show_animation": "顯示動畫效果",
   "setting_basic_show_back_btn": "顯示返回桌布按鈕",
   "setting_basic_show_exit_btn": "顯示退出應用按鈕",
+  "setting_basic_show_songlist_page": "顯示歌單頁面",
+  "setting_basic_show_leaderboard_page": "顯示排行榜頁面",
   "setting_basic_source": "自訂來源 API",
   "setting_basic_source_direct": "試聽 API（這是最後的選項...）",
   "setting_basic_source_status_failed": "初始化失敗",

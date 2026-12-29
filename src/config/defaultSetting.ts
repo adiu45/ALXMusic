@@ -12,6 +12,9 @@ const defaultSetting: LX.AppSetting = {
   'common.allowProgressBarSeek': true,
   'common.showBackBtn': false,
   'common.showExitBtn': true,
+  // 个人版默认隐藏很少使用的歌单广场与排行榜, 可在基本设置中重新打开
+  'common.showSongListPage': false,
+  'common.showLeaderboardPage': false,
   'common.useSystemFileSelector': true,
   'common.alwaysKeepStatusbarHeight': false,
 

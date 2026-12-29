@@ -281,6 +281,8 @@
   "setting_basic_show_animation": "显示动画效果",
   "setting_basic_show_back_btn": "显示返回桌面按钮",
   "setting_basic_show_exit_btn": "显示退出应用按钮",
+  "setting_basic_show_songlist_page": "显示歌单页面",
+  "setting_basic_show_leaderboard_page": "显示排行榜页面",
   "setting_basic_source": "自定义源",
   "setting_basic_source_direct": "试听接口（这是最后的选择...）",
   "setting_basic_source_status_failed": "初始化失败",

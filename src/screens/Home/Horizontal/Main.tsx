@@ -7,10 +7,18 @@ import Download from '../Views/Download'
 import More from '../Views/More'
 import Setting from '../Views/Setting'
 import commonState, { type InitState as CommonState } from '@/store/common/state'
+import { resolveVisibleNavId } from '@/config/constant'
+import { useSettingValue } from '@/store/setting/hook'
 
 
 const Main = () => {
   const [id, setId] = useState(commonState.navActiveId)
+  const showSongListPage = useSettingValue('common.showSongListPage')
+  const showLeaderboardPage = useSettingValue('common.showLeaderboardPage')
+  const visibleId = resolveVisibleNavId(id, {
+    'common.showSongListPage': showSongListPage,
+    'common.showLeaderboardPage': showLeaderboardPage,
+  })
 
   useEffect(() => {
     const handleUpdate = (id: CommonState['navActiveId']) => {
@@ -25,7 +33,7 @@ const Main = () => {
   }, [])
 
   const component = useMemo(() => {
-    switch (id) {
+    switch (visibleId) {
       case 'nav_songlist': return <SongList />
       case 'nav_top': return <Leaderboard />
       case 'nav_love': return <Mylist />
@@ -35,7 +43,7 @@ const Main = () => {
       case 'nav_search':
       default: return <Search />
     }
-  }, [id])
+  }, [visibleId])
 
   return component
 }
